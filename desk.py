@@ -9,12 +9,18 @@ Standard library only. Data lives in data/log.csv (open it in Excel if you like)
   python desk.py close      close an idea at a final price
   python desk.py list       show all ideas
   python desk.py score      the honest scoreboard
+  python desk.py quote T    look up a live price (e.g. quote D05.SI)
+  python desk.py refresh    update every open idea with live prices
+
+Prices are fetched from Yahoo Finance (free, no key), with Stooq as a back-up for
+US tickers. Quotes can be delayed by about 15 minutes. If both fail, you can always
+type a price by hand. Google Finance has no public API, so it is not used.
 """
-import csv, os, sys, datetime as dt, statistics as st
+import csv, json, os, sys, urllib.request, urllib.parse, datetime as dt, statistics as st
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PATH = os.path.join(HERE, "data", "log.csv")
-FIELDS = ["id", "date", "ticker", "direction", "entry", "bench_entry", "thesis",
+FIELDS = ["id", "date", "ticker", "bench", "direction", "entry", "bench_entry", "thesis",
           "invalidation", "review_date", "confidence", "status",
           "last_price", "bench_last", "last_date", "exit", "bench_exit", "exit_date", "lesson"]
 
@@ -71,18 +77,90 @@ def result(r):
     return stock, bench
 
 
+# ---------- live prices ----------
+UA = {"User-Agent": "Mozilla/5.0 (research-desk; educational)"}
+DEFAULT_BENCH = "ES3.SI"   # STI ETF. Use SPY for the US market. Change it here or at the prompt.
+
+
+def _get(url, timeout=10):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def parse_yahoo(text):
+    """Return (price, currency, as_of) from a Yahoo chart JSON response, or raise ValueError."""
+    d = json.loads(text)
+    res = (d.get("chart") or {}).get("result")
+    if not res:
+        raise ValueError("no result")
+    m = res[0]["meta"]
+    p = m.get("regularMarketPrice")
+    if p is None:
+        raise ValueError("no price")
+    t = m.get("regularMarketTime")
+    when = dt.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M") if t else "unknown time"
+    return float(p), m.get("currency", "?"), when
+
+
+def parse_stooq(text):
+    """Return (price, 'USD', date) from Stooq CSV (Symbol,Date,Time,Close), or raise ValueError."""
+    rows = list(csv.reader(text.strip().splitlines()))
+    if len(rows) < 2 or rows[1][-1] in ("N/D", ""):
+        raise ValueError("no data")
+    return float(rows[1][3]), "USD", rows[1][1]
+
+
+def quote(ticker):
+    """Try Yahoo, then Stooq. Returns (price, currency, as_of, source) or None."""
+    t = ticker.strip().upper()
+    try:
+        url = "https://query1.finance.yahoo.com/v8/finance/chart/" + urllib.parse.quote(t) + "?interval=1d&range=5d"
+        p, c, w = parse_yahoo(_get(url))
+        return p, c, w, "Yahoo Finance"
+    except Exception:
+        pass
+    if "." not in t:  # plain US tickers only
+        try:
+            url = "https://stooq.com/q/l/?s=" + t.lower() + ".us&f=sd2t2c&h&e=csv"
+            p, c, w = parse_stooq(_get(url))
+            return p, c, w, "Stooq"
+        except Exception:
+            pass
+    return None
+
+
+def price_for(ticker, label="Price now"):
+    """Fetch a live price, show it, let the user accept or type their own."""
+    q = quote(ticker)
+    if q:
+        p, c, w, src = q
+        print(f"  {ticker}: {p:.4g} {c}  (as of {w}, {src}; may be delayed)")
+        ans = input("  Press Enter to use it, or type your own price: ").strip()
+        if not ans:
+            return p
+        try:
+            return float(ans)
+        except ValueError:
+            print("  Not a number, using the fetched price.")
+            return p
+    print(f"  Could not fetch a live price for {ticker} (offline, blocked, or unknown ticker).")
+    return ask(f"{label} (type it in)", cast=float)
+
+
 def cmd_add():
     rows = load()
     print("\nLog a new idea. Be specific: this is what you will be judged against.\n")
     t = ask("Ticker (e.g. D05.SI or AAPL)").upper()
     d = ask("Direction you expect, up or down", "up")
-    e = ask("Price now", cast=float)
-    bn = ask("Benchmark price now (e.g. an index fund such as ES3.SI or SPY)", cast=float)
+    e = price_for(t)
+    bt = ask("Benchmark ticker (ES3.SI for Singapore, SPY for US)", DEFAULT_BENCH).upper()
+    bn = price_for(bt, "Benchmark price")
     th = ask("Why? One or two sentences")
     inv = ask("What would prove you wrong?")
     rv = ask("Review date (YYYY-MM-DD)", str(dt.date.today() + dt.timedelta(days=90)))
     c = ask("Confidence 1 to 5", "3", int)
-    rows.append(dict(id=str(len(rows) + 1), date=str(dt.date.today()), ticker=t, direction=d,
+    rows.append(dict(id=str(len(rows) + 1), date=str(dt.date.today()), ticker=t, bench=bt, direction=d,
                      entry=e, bench_entry=bn, thesis=th, invalidation=inv, review_date=rv,
                      confidence=c, status="open"))
     save(rows)
@@ -108,8 +186,8 @@ def cmd_update():
     r = pick(rows, "open")
     if not r:
         return
-    r["last_price"] = ask("Price now", cast=float)
-    r["bench_last"] = ask("Benchmark price now", cast=float)
+    r["last_price"] = price_for(r["ticker"])
+    r["bench_last"] = price_for(r.get("bench") or DEFAULT_BENCH, "Benchmark price")
     r["last_date"] = str(dt.date.today())
     save(rows)
     s, b = result(r)
@@ -123,8 +201,8 @@ def cmd_close():
     r = pick(rows, "open")
     if not r:
         return
-    r["exit"] = ask("Final price", cast=float)
-    r["bench_exit"] = ask("Benchmark price now", cast=float)
+    r["exit"] = price_for(r["ticker"], "Final price")
+    r["bench_exit"] = price_for(r.get("bench") or DEFAULT_BENCH, "Benchmark price")
     r["exit_date"] = str(dt.date.today())
     r["lesson"] = ask("What did you learn? Was it good reasoning or luck?")
     r["status"] = "closed"
@@ -168,10 +246,40 @@ def cmd_score():
         print("  Honest note: ahead of the benchmark so far. Check whether a few lucky ideas explain it before trusting it.")
 
 
-CMDS = {"add": cmd_add, "update": cmd_update, "close": cmd_close, "list": cmd_list, "score": cmd_score}
+def cmd_quote():
+    if len(sys.argv) < 3:
+        print("Usage: python desk.py quote TICKER   e.g. D05.SI or AAPL")
+        return
+    t = sys.argv[2].upper()
+    q = quote(t)
+    if not q:
+        print(f"Could not fetch {t}. Check the ticker (Singapore shares end in .SI) and your connection.")
+        return
+    p, c, w, src = q
+    print(f"{t}: {p:.4g} {c}  (as of {w}, {src}; may be delayed ~15 min)")
+
+
+def cmd_refresh():
+    rows = load()
+    op = [r for r in rows if r["status"] == "open"]
+    if not op:
+        print("No open ideas.")
+        return
+    for r in op:
+        q, b = quote(r["ticker"]), quote(r.get("bench") or DEFAULT_BENCH)
+        if not q or not b:
+            print(f"#{r['id']} {r['ticker']}: could not fetch live prices, skipped (use update to type them).")
+            continue
+        r["last_price"], r["bench_last"], r["last_date"] = q[0], b[0], str(dt.date.today())
+        s, bm = result(r)
+        print(f"#{r['id']} {r['ticker']}: {s:+.1f}% vs benchmark {bm:+.1f}%  (as of {q[2]})")
+    save(rows)
+
+
+CMDS = {"quote": cmd_quote, "refresh": cmd_refresh, "add": cmd_add, "update": cmd_update, "close": cmd_close, "list": cmd_list, "score": cmd_score}
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in CMDS:
+    if len(sys.argv) < 2 or sys.argv[1] not in CMDS:
         print(__doc__)
         sys.exit(1)
     CMDS[sys.argv[1]]()

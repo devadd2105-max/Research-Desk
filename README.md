@@ -15,7 +15,15 @@ Educational only, not financial advice.
     python desk.py list
     python desk.py score    # the honest scoreboard
 
-Prices are typed in by hand from any free source (SGX, Google Finance, Yahoo Finance), so there is no API key and no cost.
+## Live prices
+`desk.py` fetches prices itself from **Yahoo Finance** (free, no API key), with **Stooq** as a back-up for plain US tickers. Quotes can be delayed about 15 minutes.
+
+    python desk.py quote D05.SI     # look up one price (Singapore shares end in .SI)
+    python desk.py refresh          # update every open idea with live prices
+
+`add`, `update` and `close` also fetch the price and ask you to confirm it or type your own. If a fetch fails (offline, unknown ticker, or the service changed), you can always type the price by hand.
+
+Notes: Google Finance has no public API, so it is not used. The Yahoo endpoint is unofficial and may change or rate-limit without notice. Benchmarks: ES3.SI (STI ETF) for Singapore, SPY for the US.
 
 ## Rules
 - Paper only. No broker connection.
