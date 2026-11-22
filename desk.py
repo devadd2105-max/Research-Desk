@@ -12,8 +12,8 @@ Standard library only. Data lives in data/log.csv (open it in Excel if you like)
   python desk.py quote T    look up a live price (e.g. quote D05.SI)
   python desk.py refresh    update every open idea with live prices
 
-Prices are fetched from Yahoo Finance (free, no key), with Stooq as a back-up for
-US tickers. Quotes can be delayed by about 15 minutes. If both fail, you can always
+Prices come from Yahoo Finance (free, no key; usually ~15 min delayed), with Stooq as a
+back-up for US tickers. For live US prices set a free FINNHUB_KEY (see README). If both fail, you can always
 type a price by hand. Google Finance has no public API, so it is not used.
 """
 import csv, json, os, sys, urllib.request, urllib.parse, datetime as dt, statistics as st
@@ -111,9 +111,25 @@ def parse_stooq(text):
     return float(rows[1][3]), "USD", rows[1][1]
 
 
+def parse_finnhub(text):
+    """Return (price, 'USD', as_of) from a Finnhub /quote response, or raise ValueError."""
+    d = json.loads(text)
+    if not d.get("c") or not d.get("t"):
+        raise ValueError("no price")
+    return float(d["c"]), "USD", dt.datetime.fromtimestamp(d["t"]).strftime("%Y-%m-%d %H:%M:%S")
+
+
 def quote(ticker):
-    """Try Yahoo, then Stooq. Returns (price, currency, as_of, source) or None."""
+    """Try Finnhub (US, live, needs FINNHUB_KEY), then Yahoo, then Stooq.
+    Returns (price, currency, as_of, source) or None."""
     t = ticker.strip().upper()
+    key = os.environ.get("FINNHUB_KEY", "").strip()
+    if key and "." not in t:
+        try:
+            p, c, w = parse_finnhub(_get("https://finnhub.io/api/v1/quote?symbol=" + urllib.parse.quote(t) + "&token=" + key))
+            return p, c, w, "Finnhub (live US)"
+        except Exception:
+            pass
     try:
         url = "https://query1.finance.yahoo.com/v8/finance/chart/" + urllib.parse.quote(t) + "?interval=1d&range=5d"
         p, c, w = parse_yahoo(_get(url))

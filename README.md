@@ -23,6 +23,13 @@ Educational only, not financial advice.
 
 `add`, `update` and `close` also fetch the price and ask you to confirm it or type your own. If a fetch fails (offline, unknown ticker, or the service changed), you can always type the price by hand.
 
+**Live US prices (optional, free):** make a free account at finnhub.io, copy your API key, then set it once:
+
+    Windows (PowerShell):  setx FINNHUB_KEY "your_key"     (then reopen the terminal)
+    Mac/Linux:             export FINNHUB_KEY="your_key"
+
+With the key set, plain US tickers (AAPL, SPY) use live Finnhub quotes. Never put the key in the code or commit it. Singapore shares stay about 10 to 15 minutes delayed on every free source, because exchanges charge for real-time feeds.
+
 Notes: Google Finance has no public API, so it is not used. The Yahoo endpoint is unofficial and may change or rate-limit without notice. Benchmarks: ES3.SI (STI ETF) for Singapore, SPY for the US.
 
 ## Rules
