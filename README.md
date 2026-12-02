@@ -4,7 +4,7 @@ A small, honest tool for studying stocks. It does not predict prices and never t
 Educational only, not financial advice.
 
 ## What it is
-1. **Research notes**: use the `equity-research-desk` and `equity-analysis-reference` skills in Claude to produce a sourced, balanced analysis (bull, base and bear cases, counter-thesis, what would prove it wrong).
+1. **Research notes**: use the `equity-research-desk` and `equity-analysis-reference` skills in Deva to produce a sourced, balanced analysis (bull, base and bear cases, counter-thesis, what would prove it wrong).
 2. **A thesis template** (`templates/thesis.md`) so every idea is written down before any decision.
 3. **A paper-trade scoreboard** (`desk.py`) that logs each idea and scores it against an index fund, so you find out whether your reasoning beats simply holding the index.
 
